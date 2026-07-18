@@ -1,0 +1,472 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ========================================
+// Enums
+// ========================================
+
+enum ProjectStatus {
+  DRAFT
+  PENDING_REVIEW
+  REVIEWED
+  REJECTED
+  APPROVED
+  ASSIGNED
+  IN_PROGRESS
+  SUBMITTED_FINAL
+  UNDER_REVIEW
+  COMPLETED
+  FAILED
+  REVISED
+}
+
+enum ProjectType {
+  PROVINCE
+  MINISTRY
+  LOCAL
+}
+
+enum FieldOfStudy {
+  CONG NGHIEP
+  NONG NGHIEP
+  Y TE
+  GIAO DUC
+  MOI TRUONG
+  NANG LUONG
+  THONG TIN
+  VAN HOA
+  GIAO THONG
+  PHAT_TRIEN_BEN_VUNG
+  KHAC
+}
+
+enum MemberRole {
+  LEADER
+  MEMBER
+  GROUP_LEADER
+}
+
+enum MemberStatus {
+  ACTIVE
+  COMPLETED
+  RESIGNED
+}
+
+enum ReportPeriod {
+  SIX_MONTH_1
+  SIX_MONTH_2
+  FINAL
+}
+
+enum ReportStatus {
+  DRAFT
+  SUBMITTED
+  REVIEWED
+  REJECTED
+  APPROVED
+}
+
+enum BudgetCategory {
+  NHAN_SU
+  VAT_TU_THIET_BI
+  DI_CONG_TAC
+  DICH_VU
+  PHUCAP
+  KHAC
+}
+
+enum SettlementStatus {
+  PENDING
+  SUBMITTED
+  REVIEWED
+  APPROVED
+  REJECTED
+}
+
+enum PanelResult {
+  PASSED
+  FAILED
+  REVISION_NEEDED
+  POSTPONE
+}
+
+enum NotificationType {
+  PROJECT_CREATED
+  PROJECT_APPROVED
+  PROJECT_REJECTED
+  PROJECT_ASSIGNED
+  PROGRESS_REPORT_DUE
+  PROGRESS_REPORT_SUBMITTED
+  BUDGET_APPROVED
+  DISBURSEMENT_DONE
+  SETTLEMENT_SUBMITTED
+  REVIEW_SCHEDULED
+  REVIEW_COMPLETED
+  DOCUMENT_UPLOADED
+  SYSTEM_UPDATE
+  REMINDER
+}
+
+enum DocumentType {
+  DE_CUONG
+  QUYET_DINH_GIAO
+  HOP_DONG
+  BAO CAO_TIEN_DO
+  BAO CAO_KET_THUC
+  KET_LUAN_NGHIEM_THU
+  BIEN_BAN_HOI_DONG
+  HO_SO_KINH_PHI
+  KET_QUA_NCKH
+  KHAC
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  DIRECTOR
+  DEPUTY_DIRECTOR
+  DEPARTMENT_HEAD
+  PROJECT_LEADER
+  PROJECT_MEMBER
+  REVIEW_PANEL
+  FINANCE
+  VIEWER
+}
+
+// ========================================
+// Models
+// ========================================
+
+model User {
+  id            Int       @id @default(autoincrement())
+  uuid          String    @unique @default(uuid())
+  email         String    @unique
+  passwordHash  String
+  fullName      String
+  phone         String?
+  position      String?
+  academicTitle String?
+  departmentId  Int?
+  department    Department? @relation(fields: [departmentId], references: [id])
+  role          UserRole  @default(VIEWER)
+  avatarUrl     String?
+  isActive      Boolean   @default(true)
+  isVerified    Boolean   @default(false)
+  emailVerifiedAt DateTime?
+  lastLoginAt     DateTime?
+  failedLoginAttempts Int @default(0)
+  lockedUntil     DateTime?
+  passwordChangedAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  // Relations
+ 领导Projects     Project[]       @relation("ProjectLeader")
+  submittedProjects  Project[]     @relation("ProjectSubmittedBy")
+  approvedProjects   Project[]     @relation("ProjectApprovedBy")
+  completedProjects  Project[]     @relation("ProjectCompletedBy")
+  createdProjects    Project[]     @relation("ProjectCreatedBy")
+  
+  projectMembers     ProjectMember[]
+  progressReports    ProgressReport[]
+  disbursements      Disbursement[] @relation("DisbursementApprovedBy")
+  documents          Document[]     @relation("DocumentUploadedBy")
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+  
+  @@map("users")
+}
+
+model Department {
+  id        Int      @id @default(autoincrement())
+  name      String
+  code      String   @unique
+  description String?
+  parentId  Int?
+  parent    Department? @relation("DepartmentChildren", fields: [parentId], references: [id])
+  children  Department[] @relation("DepartmentChildren")
+  users     User[]
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("departments")
+}
+
+model Project {
+  id             Int            @id @default(autoincrement())
+  uuid           String         @unique @default(uuid())
+  code           String         @unique
+  title          String
+  summary        String?
+  description    String?
+  type           ProjectType    @default(LOCAL)
+  field          FieldOfStudy?
+  leaderId       Int?
+  leader         User?          @relation("ProjectLeader", fields: [leaderId], references: [id])
+  departmentId   Int?
+  department     Department?    @relation(fields: [departmentId], references: [id])
+  
+  // Budget
+  budgetPlanned  Decimal        @default(0) @db.Decimal(18, 2)
+  budgetApproved Decimal        @default(0) @db.Decimal(18, 2)
+  budgetSpent    Decimal        @default(0) @db.Decimal(18, 2)
+  budgetRemaining Decimal @default(0) @db.Decimal(18, 2)
+  
+  // Time
+  startDate      DateTime?
+  endDate        DateTime?
+  actualEndDate  DateTime?
+  
+  // Status & Approval
+  status         ProjectStatus  @default(DRAFT)
+  decisionNumber String?
+  decisionDate   DateTime?
+  
+  // Other
+  targetAudience String?
+  expectedOutcome String?
+  applicationPlan String?
+  
+  // Metadata
+  createdById    Int?
+  createdBy      User?          @relation("ProjectCreatedBy", fields: [createdById], references: [id])
+  submittedById  Int?
+  submittedBy    User?          @relation("ProjectSubmittedBy", fields: [submittedById], references: [id])
+  approvedById   Int?
+  approvedBy     User?          @relation("ProjectApprovedBy", fields: [approvedById], references: [id])
+  completedById  Int?
+  completedBy    User?          @relation("ProjectCompletedBy", fields: [completedById], references: [id])
+  
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  submittedAt    DateTime?
+  approvedAt     DateTime?
+  completedAt    DateTime?
+  
+  // Relations
+  members        ProjectMember[]
+  progressReports ProgressReport[]
+  budgetPlans    BudgetPlan[]
+  disbursements  Disbursement[]
+  documents      Document[]
+  reviewPanels   ReviewPanel[]
+  
+  @@map("projects")
+  @@index([status])
+  @@index([leaderId])
+  @@index([type])
+  @@index([departmentId])
+  @@index([field])
+}
+
+model ProjectMember {
+  id              Int         @id @default(autoincrement())
+  projectId       Int
+  project         Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId          Int
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role            MemberRole  @default(MEMBER)
+  unit            String?
+  academicTitle   String?
+  position        String?
+  joinDate        DateTime
+  leaveDate       DateTime?
+  status          MemberStatus @default(ACTIVE)
+  contributionPercent Int     @default(0)
+  notes           String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  
+  @@unique([projectId, userId])
+  @@map("project_members")
+}
+
+model ProgressReport {
+  id            Int         @id @default(autoincrement())
+  uuid          String      @unique @default(uuid())
+  projectId     Int
+  project       Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  period        ReportPeriod
+  reportNumber  String?
+  
+  // Content
+  content       String?
+  progressPercent Int       @default(0)
+  difficulties  String?
+  nextPlan      String?
+  achievements  String?
+  
+  // Review
+  status        ReportStatus @default(DRAFT)
+  reviewerId    Int?
+  reviewer      User?        @relation(fields: [reviewerId], references: [id])
+  reviewComment String?
+  reviewDate    DateTime?
+  
+  // Submitted by
+  submittedById Int?
+  submittedBy   User?        @relation(fields: [submittedById], references: [id])
+  
+  attachments   String[]
+  
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  submittedAt   DateTime?
+  
+  @@unique([projectId, period])
+  @@map("progress_reports")
+}
+
+model BudgetPlan {
+  id              Int         @id @default(autoincrement())
+  projectId       Int
+  project         Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  category        BudgetCategory
+  plannedAmount   Decimal     @default(0) @db.Decimal(18, 2)
+  approvedAmount  Decimal     @default(0) @db.Decimal(18, 2)
+  spentAmount     Decimal     @default(0) @db.Decimal(18, 2)
+  utilizationRate Decimal     @default(0) @db.Decimal(5, 2)
+  notes           String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  
+  disbursements   Disbursement[]
+  
+  @@unique([projectId, category])
+  @@map("budget_plans")
+}
+
+model Disbursement {
+  id            Int         @id @default(autoincrement())
+  uuid          String      @unique @default(uuid())
+  budgetPlanId  Int
+  budgetPlan    BudgetPlan  @relation(fields: [budgetPlanId], references: [id], onDelete: Cascade)
+  projectId     Int
+  project       Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  disbursementNumber String?
+  amount        Decimal     @db.Decimal(18, 2)
+  reason        String?
+  referenceDocument String?
+  disbursementDate DateTime
+  paidById      Int?
+  paidBy        User?       @relation("DisbursementPaidBy", fields: [paidById], references: [id])
+  approvedById  Int?
+  approvedBy    User?       @relation("DisbursementApprovedBy", fields: [approvedById], references: [id])
+  status        String      @default("PENDING")
+  notes         String?
+  createdAt     DateTime    @default(now())
+  paidAt        DateTime?
+  
+  @@map("disbursements")
+}
+
+model Document {
+  id            Int         @id @default(autoincrement())
+  uuid          String      @unique @default(uuid())
+  projectId     Int?
+  project       Project?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  docType       DocumentType
+  title         String?
+  description   String?
+  fileName      String
+  filePath      String
+  fileSize      BigInt?
+  mimeType      String?
+  version       Int         @default(1)
+  uploadedById  Int?
+  uploadedBy    User?       @relation("DocumentUploadedBy", fields: [uploadedById], references: [id])
+  status        String      @default("ACTIVE")
+  isOfficial    Boolean     @default(false)
+  verifiedById  Int?
+  verifiedBy    User?       @relation(fields: [verifiedById], references: [id])
+  verifiedAt    DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  
+  @@map("documents")
+}
+
+model ReviewPanel {
+  id            Int         @id @default(autoincrement())
+  uuid          String      @unique @default(uuid())
+  projectId     Int
+  project       Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  panelNumber   String?
+  
+  // Chair
+  chairUserId   Int?
+  chairUser     User?       @relation(fields: [chairUserId], references: [id])
+  chairName     String
+  chairTitle    String?
+  
+  // Members
+  members       Json
+  membersString String      // JSON string of members array
+  
+  // Meeting
+  meetingDate   DateTime
+  meetingLocation String?
+  
+  // Result
+  result        PanelResult
+  scoreOverall  Decimal?    @db.Decimal(5, 2)
+  scoreItems    Json?
+  conclusion    String?
+  revisionDeadline DateTime?
+  minutesPath   String?
+  minutesVersion Int        @default(1)
+  
+  // Created by
+  createdById   Int?
+  createdBy     User?       @relation(fields: [createdById], references: [id])
+  
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  
+  @@map("review_panels")
+}
+
+model Notification {
+  id        Int             @id @default(autoincrement())
+  uuid      String          @unique @default(uuid())
+  userId    Int
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  message   String?
+  link      String?
+  data      Json?
+  isRead    Boolean         @default(false)
+  readAt    DateTime?
+  createdById Int?
+  createdBy User?           @relation(fields: [createdById], references: [id])
+  createdAt DateTime        @default(now())
+  
+  @@index([userId, isRead])
+  @@index([type])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id           BigInt      @id @default(autoincrement())
+  userId       Int?
+  user         User?       @relation(fields: [userId], references: [id])
+  action       String
+  resourceType String
+  resourceId   Int?
+  details      Json?
+  ipAddress    String?
+  userAgent    String?
+  createdAt    DateTime    @default(now())
+  
+  @@index([userId])
+  @@index([action])
+  @@index([resourceType, resourceId])
+  @@map("audit_logs")
+}
